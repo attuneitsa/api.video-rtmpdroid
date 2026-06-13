@@ -89,3 +89,10 @@ set_target_properties(rtmp PROPERTIES IMPORTED_LOCATION ${CMAKE_LIBRARY_OUTPUT_D
 add_library(rtmpdroid SHARED glue.cpp)
 include_directories(${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/include)
 target_link_libraries(rtmpdroid log android rtmp ${TARGET_LINK_LIBRARY})
+
+# Force 16 KB ELF segment alignment on the final shipped librtmpdroid.so.
+# NDK r28+ already does this by default, but set it explicitly as insurance so the
+# alignment is guaranteed regardless of the NDK/linker default. Required by Google
+# Play's 16 KB page-size policy.
+set_target_properties(rtmpdroid PROPERTIES LINK_FLAGS
+        "-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")

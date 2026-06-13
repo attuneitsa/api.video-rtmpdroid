@@ -1,0 +1,68 @@
+name: Build 16 KB packed AAR
+
+# Rebuilds the packed rtmpdroid AAR with NDK r28 so librtmpdroid.so is 16 KB
+# ELF-segment aligned (Google Play requirement). Produces an uploadable artifact.
+on:
+  workflow_dispatch:
+  push:
+    branches: [16kb-page-size]
+
+env:
+  NDK_VERSION: "28.0.13004108"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Install NDK r28 + CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;${NDK_VERSION}" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Configure git identity (rtmp build uses `git am` to patch librtmp)
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.com"
+
+      - name: Build packed release AAR
+        run: |
+          chmod +x gradlew
+          ./gradlew :lib:assemblePackedRelease --no-daemon --stacktrace
+
+      - name: Locate AAR
+        id: aar
+        run: |
+          AAR=$(find lib/build/outputs/aar -name '*packed-release.aar' | head -1)
+          echo "Found: $AAR"
+          echo "path=$AAR" >> "$GITHUB_OUTPUT"
+
+      - name: Verify 16 KB ELF alignment (all ABIs)
+        run: |
+          AAR="${{ steps.aar.outputs.path }}"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          rm -rf /tmp/aar && mkdir -p /tmp/aar && unzip -o "$AAR" -d /tmp/aar > /dev/null
+          fail=0
+          for so in $(find /tmp/aar -name '*.so' | sort); do
+            echo "== $so =="
+            aligns=$("$READELF" -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u)
+            echo "   LOAD aligns: $aligns"
+            for a in $aligns; do
+              if [ "$a" = "0x1000" ]; then echo "   !! 4 KB segment found"; fail=1; fi
+            done
+          done
+          if [ "$fail" = "1" ]; then echo "FAIL: 4 KB-aligned segments remain"; exit 1; fi
+          echo "PASS: every .so is 16 KB (0x4000) aligned"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rtmpdroid-packed-16kb-aar
+          path: ${{ steps.aar.outputs.path }}
+          if-no-files-found: error

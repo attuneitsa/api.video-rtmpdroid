@@ -8,7 +8,10 @@ apply from: 'maven-push.gradle'
 android {
     namespace 'video.api.rtmpdroid'
 
-    ndkVersion "26.1.10909125"
+    // Bumped from r26 to r28 for 16 KB page-size support.
+    // NDK r28+ links shared libraries with 16 KB ELF segment alignment by default,
+    // which Google Play requires (Nov 2025) for apps targeting Android 15+.
+    ndkVersion "28.0.13004108"
 
     defaultConfig {
         minSdk 21
